@@ -29,31 +29,20 @@ jobs:
           repository: linux-blktests/blktests-ci
           path: blktests-ci
 
-      - name: Build kernel and package it into a containerimage
-        run: |
-          cd blktests-ci/playbooks/roles/kernel-builder-k8s-job/templates
-          docker build \
-            --build-arg KERNEL_TREE=${KERNEL_TREE} \
-            --build-arg KERNEL_REF=${KERNEL_REF} \
-            --build-arg http_proxy \
-            --build-arg https_proxy \
-            --build-arg no_proxy \
-            -t linux-kernel-containerdisk \
-            -f Dockerfile.linux-kernel-containerdisk . 2>&1 | tee build.log
-          #Setting KERNEL_VERSION var which is latern needed for notifying the VM what kernel to pick up
-          cat build.log | grep KERNEL_VERSION | awk '{print $3}' | grep KERNEL_VERSION >> $GITHUB_ENV
-
-      - name: Push the new Fedora containerimage with the freshly build kernel
-        run: |
-          docker tag linux-kernel-containerdisk registry-service.docker-registry.svc.cluster.local/linux-kernel-containerdisk:${KERNEL_VERSION}
-          docker push registry-service.docker-registry.svc.cluster.local/linux-kernel-containerdisk:${KERNEL_VERSION}
+      - name: Build kernel
+        id: kernel
+        uses: ./blktests-ci/.github/actions/kernel-build-action
+        with:
+          kernel_tree: ${{ env.KERNEL_TREE }}
+          kernel_ref: ${{ env.KERNEL_REF }}
 
       - name: Run in VM
         uses: ./blktests-ci/.github/actions/kubevirt-action
         with:
           host_devices: "nvme-wdc-zn540,nvme-wdc-sn640"
           container_disk_image: ghcr.io/linux-nvme/blktests-fedora-containerdisk:latest
-          kernel_version: ${{ env.KERNEL_VERSION }}
+          kernel_version: ${{ steps.kernel.outputs.kernel_version }}
+          kernel_image_digest: ${{ steps.kernel.outputs.kernel_image_digest }}
           vm_artifact_upload_dir: blktests/results
           run_cmds: |
             #Print VM debug info
